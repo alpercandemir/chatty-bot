@@ -1,24 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-    ArrowUpRight,
+    ArrowRight,
     ArrowUp,
+    ArrowUpRight,
     Check,
     ChevronDown,
     ChevronRight,
     CircleCheck,
-    Clock3,
     Code2,
-    ExternalLink,
     FileText,
     LoaderCircle,
-    MessageCircle,
     Package,
     Play,
     Plus,
     RotateCcw,
     ShieldCheck,
-    Square,
     Terminal,
     TriangleAlert,
     X,
@@ -67,7 +64,10 @@ function App() {
     const [expanded, setExpanded] = useState<number | null>(null);
     const [historyRun, setHistoryRun] = useState<J>(null);
     const bottom = useRef<HTMLDivElement>(null);
-    const inspector = useRef<HTMLElement>(null);
+    const closeInspector = useRef<HTMLButtonElement>(null);
+    const inspectorToggle = useRef<HTMLButtonElement>(null);
+    const inspectorWasOpen = useRef(false);
+    const [ordersOpen] = useState(() => window.matchMedia('(min-width: 821px)').matches);
     const source = useRef<EventSource | null>(null);
     const init = useRef(false);
     const active = conv?.run && ['QUEUED', 'RUNNING'].includes(conv.run.status);
@@ -178,9 +178,22 @@ function App() {
         bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }, [conv?.messages?.length, proposal]);
     useEffect(() => {
-        if (panel) {
-            inspector.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!panel) {
+            if (inspectorWasOpen.current) {
+                inspectorToggle.current?.focus();
+            }
+            inspectorWasOpen.current = false;
+            return;
         }
+        inspectorWasOpen.current = true;
+        closeInspector.current?.focus();
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setPanel(false);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
     }, [panel]);
     const send = async (text = input) => {
         if (!text.trim() || !conv || busy || active) {
@@ -265,253 +278,201 @@ function App() {
         }
         setJourneyStep((s) => s + 1);
     };
+    const firstName = customer?.displayName?.replace(' Demo', '') || '';
+    const locked = busy || active;
     return (
-        <div className="app-shell">
+        <div className="app">
             <header className="topbar">
                 <a className="logo" href="/" aria-label="Chatty home">
                     chatty
                 </a>
-                <span className="header-divider" />
-                <span className="demo-label">E-commerce demo</span>
-                <div className="top-right">
+                <span className="topbar-context">Northstar Shop · demo</span>
+                <nav className="topbar-actions" aria-label="Demo tools">
                     <button
-                        className={panel ? 'selected' : ''}
+                        className="ghost"
+                        onClick={() => void begin(pack, principal, mode, true)}
+                        disabled={locked}
+                    >
+                        <RotateCcw size={14} />
+                        <span className="label">Reset demo</span>
+                    </button>
+                    <button
+                        ref={inspectorToggle}
+                        className={`ghost ${panel ? 'is-on' : ''}`}
                         aria-expanded={panel}
                         aria-controls="demo-inspector"
                         onClick={() => setPanel(!panel)}
                     >
-                        <Terminal size={15} /> Inspector
+                        <Terminal size={14} />
+                        <span className="label">Inspector</span>
                     </button>
-                    <a href="/swagger-ui.html" target="_blank" rel="noreferrer">
-                        <Code2 size={15} /> API docs <ExternalLink size={11} />
+                    <a className="ghost" href="/swagger-ui.html" target="_blank" rel="noreferrer">
+                        <Code2 size={14} />
+                        <span className="label">API</span>
+                        <ArrowUpRight size={12} className="muted" />
                     </a>
-                </div>
+                </nav>
             </header>
-            <main className="main">
-                <div className="page-heading">
-                    <div>
-                        <h1>Customer support</h1>
-                        <p>Track orders, update delivery details, or request a cancellation.</p>
-                    </div>
-                    <button
-                        className="reset-button"
-                        onClick={() => void begin(pack, principal, mode, true)}
-                        disabled={busy || active}
-                    >
-                        <RotateCcw size={14} /> Reset demo
-                    </button>
-                </div>
-                <div className="studio">
-                    <section className="chat-card">
-                        <div className="chat-header">
-                            <div className="brand-mark">
-                                <MessageCircle size={19} />
-                            </div>
-                            <div>
-                                <h2>{brand}</h2>
-                                <span>
-                                    Chatting as {customer?.displayName?.replace(' Demo', '') || '…'}
-                                </span>
-                            </div>
-                            <button
-                                className="icon-button"
-                                title="Start a new conversation"
-                                aria-label="Start a new conversation"
-                                disabled={busy || active}
-                                onClick={() => void begin(pack, principal, mode)}
-                            >
-                                <Plus size={19} />
-                            </button>
+            <div className="workspace">
+                <aside className="sidebar" aria-label="Demo customer">
+                    <div className="sidebar-section">
+                        <h2 className="eyebrow">Chat as</h2>
+                        <div className="customer-list">
+                            {customers.map((p: J) => (
+                                <button
+                                    key={p.id}
+                                    className="customer"
+                                    aria-pressed={principal === p.id}
+                                    disabled={locked || !conv}
+                                    onClick={() => void begin(pack, p.id, mode)}
+                                >
+                                    <span className="avatar" aria-hidden="true">
+                                        {p.displayName.charAt(0)}
+                                    </span>
+                                    <span className="customer-text">
+                                        <strong>{p.displayName.replace(' Demo', '')}</strong>
+                                        <small>{p.demoLabel}</small>
+                                    </span>
+                                </button>
+                            ))}
                         </div>
-                        <div className="messages" aria-live="polite">
+                        <p className="hint">Switching customer starts a new chat.</p>
+                    </div>
+                    <div className="sidebar-section profile">
+                        <p className="profile-email">{customer?.email}</p>
+                        <p className="profile-note">{customer?.demoSummary}</p>
+                    </div>
+                    <details className="sidebar-section orders" open={ordersOpen}>
+                        <summary>
+                            <h2 className="eyebrow">Orders</h2>
+                            <span className="count">{orders.length}</span>
+                            <ChevronDown size={14} className="chevron" />
+                        </summary>
+                        <CustomerOrders orders={orders} shipments={state?.shipments || []} />
+                    </details>
+                    {config && !config.liveOnly && (
+                        <label className="sidebar-section mode-control">
+                            <span className="eyebrow">Model</span>
+                            <select
+                                value={mode}
+                                disabled={locked}
+                                onChange={(e) => void begin(pack, principal, e.target.value)}
+                            >
+                                <option value="live">Live AI</option>
+                                <option value="scripted">Scripted rehearsal</option>
+                            </select>
+                        </label>
+                    )}
+                </aside>
+                <main className="chat">
+                    <div className="chat-header">
+                        <div>
+                            <h1>Northstar Shop support</h1>
+                            <p>
+                                Chatting as {firstName || '…'}
+                                <span aria-hidden="true"> · </span>
+                                {mode === 'scripted' ? 'Scripted rehearsal' : 'Live AI'}
+                            </p>
+                        </div>
+                        <button
+                            className="ghost bordered"
+                            disabled={locked}
+                            onClick={() => void begin(pack, principal, mode)}
+                        >
+                            <Plus size={14} /> New chat
+                        </button>
+                    </div>
+                    <div className="messages" aria-live="polite">
+                        <div className="column">
                             {!conv?.messages?.length ? (
                                 <div className="welcome">
-                                    <h3>Ask about an order</h3>
-                                    <p>Select a customer, then type a message or use an example.</p>
-                                    <div className="starters">
-                                        {starters.map(([label, prompt], i) => (
-                                            <button
-                                                key={label}
-                                                disabled={busy || active}
-                                                onClick={() => void send(prompt)}
-                                            >
-                                                <span className="starter-icon">
-                                                    {i === 0 ? (
-                                                        <Package size={16} />
-                                                    ) : i === 1 ? (
-                                                        <ArrowUpRight size={16} />
-                                                    ) : i === 2 ? (
-                                                        <RotateCcw size={16} />
-                                                    ) : (
-                                                        <FileText size={16} />
-                                                    )}
-                                                </span>
-                                                {label}
-                                                <ArrowUpRight size={14} />
-                                            </button>
+                                    <h2>
+                                        {firstName
+                                            ? `Hi ${firstName}, how can we help?`
+                                            : 'How can we help?'}
+                                    </h2>
+                                    <p>
+                                        Ask about any order on the left, or start with one of these.
+                                    </p>
+                                    <ul className="suggestions">
+                                        {starters.map(([label, prompt]) => (
+                                            <li key={label}>
+                                                <button
+                                                    disabled={locked || !conv}
+                                                    onClick={() => void send(prompt)}
+                                                >
+                                                    <span>
+                                                        <strong>{label}</strong>
+                                                        <small>{prompt}</small>
+                                                    </span>
+                                                    <ArrowUp size={14} className="send-hint" />
+                                                </button>
+                                            </li>
                                         ))}
-                                    </div>
+                                    </ul>
                                 </div>
                             ) : (
                                 <div className="thread">
                                     {conv.messages.map((m: J) => (
                                         <div className={`message ${m.role}`} key={m.id}>
-                                            {m.role === 'assistant' && (
-                                                <div className="assistant-avatar">
-                                                    <MessageCircle size={14} />
-                                                </div>
-                                            )}
-                                            <div>
-                                                <div className="message-meta">
-                                                    {m.role === 'user' ? 'You' : brand}
-                                                </div>
-                                                <div className="bubble">{m.text}</div>
-                                                {m.sources?.map((s: J) => (
-                                                    <details className="message-source" key={s.id}>
-                                                        <summary>
-                                                            <FileText size={12} />
-                                                            {s.title} · v{s.version}
-                                                        </summary>
-                                                        <p>{s.content}</p>
-                                                        <code>{s.id}</code>
-                                                    </details>
-                                                ))}
+                                            <div className="message-meta">
+                                                {m.role === 'user' ? 'You' : brand}
                                             </div>
+                                            <div className="bubble">{m.text}</div>
+                                            {m.sources?.map((s: J) => (
+                                                <details className="source" key={s.id}>
+                                                    <summary>
+                                                        <FileText size={12} />
+                                                        {s.title}
+                                                        <span className="muted">v{s.version}</span>
+                                                    </summary>
+                                                    <p>{s.content}</p>
+                                                    <code>{s.id}</code>
+                                                </details>
+                                            ))}
                                         </div>
                                     ))}
                                     {(conv.run?.outputs || [])
                                         .flatMap((o: J) => o.result.shipments || [])
                                         .map((s: J) => (
-                                            <div className="shipment-card" key={s.id}>
-                                                <Package size={18} />
+                                            <div className="card shipment" key={s.id}>
+                                                <Package size={16} className="muted" />
                                                 <div>
-                                                    <strong>{s.status.replaceAll('_', ' ')}</strong>
+                                                    <strong>
+                                                        {sentence(s.status.replaceAll('_', ' '))}
+                                                    </strong>
                                                     <p>
                                                         {s.carrier || 'Awaiting carrier'} ·{' '}
-                                                        {s.trackingReference || s.id}
+                                                        <code>{s.trackingReference || s.id}</code>
                                                     </p>
                                                     <small>
                                                         {s.estimatedDeliveryAt
-                                                            ? `Estimated ${new Date(s.estimatedDeliveryAt).toLocaleString('en-GB', { timeZone: 'Europe/Istanbul' })} (Istanbul)`
+                                                            ? `Estimated ${new Date(s.estimatedDeliveryAt).toLocaleString('en-GB', { timeZone: 'Europe/Istanbul', dateStyle: 'medium', timeStyle: 'short' })} (Istanbul)`
                                                             : 'Delivery estimate unavailable'}
                                                     </small>
                                                 </div>
                                             </div>
                                         ))}
                                     {action && (
-                                        <div className={`action-card ${proposal ? 'pending' : ''}`}>
-                                            <div className="action-title">
-                                                <ShieldCheck size={17} />
-                                                <strong>
-                                                    {proposal
-                                                        ? 'Your confirmation is needed'
-                                                        : action.status.replaceAll('_', ' ')}
-                                                </strong>
-                                                <span>{action.operationId.slice(0, 11)}</span>
-                                            </div>
-                                            <p>{action.title}</p>
-                                            {action.before?.deliveryAddress &&
-                                            action.type === 'prepare_address_change' ? (
-                                                <div className="address-preview">
-                                                    <div>
-                                                        <small>CURRENT ADDRESS</small>
-                                                        <Address
-                                                            value={action.before.deliveryAddress}
-                                                        />
-                                                    </div>
-                                                    <ArrowUpRight size={16} />
-                                                    <div>
-                                                        <small>PROPOSED ADDRESS</small>
-                                                        <Address value={action.args.address} />
-                                                    </div>
-                                                </div>
-                                            ) : action.type === 'prepare_cancellation' ? (
-                                                <div className="cancel-preview">
-                                                    <strong>{action.args.orderId}</strong>
-                                                    {action.before?.items?.map((i: J) => (
-                                                        <span key={i.sku}>
-                                                            {i.quantity} × {i.name}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            ) : (
-                                                <div className="lead-preview">
-                                                    {Object.entries(action.args)
-                                                        .filter(
-                                                            ([k]) => k !== 'conversationSummary',
-                                                        )
-                                                        .map(([k, v]) => (
-                                                            <div key={k}>
-                                                                <small>
-                                                                    {k.replace(/([A-Z])/g, ' $1')}
-                                                                </small>
-                                                                <span>{String(v)}</span>
-                                                            </div>
-                                                        ))}
-                                                    {action.args.conversationSummary && (
-                                                        <details>
-                                                            <summary>
-                                                                Conversation summary to submit
-                                                            </summary>
-                                                            {action.args.conversationSummary.map(
-                                                                (m: J, i: number) => (
-                                                                    <p key={i}>
-                                                                        {m.role}: {m.text}
-                                                                    </p>
-                                                                ),
-                                                            )}
-                                                        </details>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {proposal ? (
-                                                <>
-                                                    <div className="action-buttons">
-                                                        <button
-                                                            className="primary"
-                                                            onClick={() => void decide(true)}
-                                                            disabled={busy}
-                                                        >
-                                                            <Check size={15} /> Confirm
-                                                        </button>
-                                                        <button
-                                                            onClick={() => void decide(false)}
-                                                            disabled={busy}
-                                                        >
-                                                            <X size={15} /> Keep unchanged
-                                                        </button>
-                                                    </div>
-                                                    <small className="expires">
-                                                        Expires{' '}
-                                                        {new Date(
-                                                            action.expiresAt,
-                                                        ).toLocaleTimeString('en-GB', {
-                                                            hour: '2-digit',
-                                                            minute: '2-digit',
-                                                        })}
-                                                        . Only these exact details will be
-                                                        submitted.
-                                                    </small>
-                                                </>
-                                            ) : (
-                                                <small className="expires">
-                                                    {action.status === 'UNKNOWN'
-                                                        ? 'Outcome pending verification. Ask for support or use presenter reconciliation.'
-                                                        : action.code ||
-                                                          `Operation ${action.operationId}`}
-                                                </small>
-                                            )}
-                                        </div>
+                                        <ActionCard
+                                            action={action}
+                                            proposal={proposal}
+                                            busy={busy}
+                                            decide={decide}
+                                        />
                                     )}
                                     {active && (
-                                        <div className="progress">
+                                        <div className="progress" role="status">
                                             <LoaderCircle className="spin" size={14} />
-                                            {conv.run?.status === 'QUEUED'
-                                                ? 'Waiting for the current live request to finish…'
-                                                : mode === 'live'
-                                                  ? 'Gemini is working through your request…'
-                                                  : 'Checking the simulated business records…'}
+                                            <span>
+                                                {conv.run?.status === 'QUEUED'
+                                                    ? 'Waiting for the current live request to finish…'
+                                                    : mode === 'live'
+                                                      ? 'Working on your request…'
+                                                      : 'Checking the simulated business records…'}
+                                            </span>
                                             <button
+                                                className="link"
                                                 onClick={() =>
                                                     void api(
                                                         `${base}/runs/${conv.run.id}/stop`,
@@ -519,7 +480,7 @@ function App() {
                                                     ).then(() => restore(conv.id))
                                                 }
                                             >
-                                                <Square size={11} /> Stop assistant
+                                                Stop
                                             </button>
                                         </div>
                                     )}
@@ -527,557 +488,609 @@ function App() {
                                 </div>
                             )}
                         </div>
-                        {error && (
-                            <div className="error" role="alert">
-                                <TriangleAlert size={16} />
-                                <span>{error}</span>
-                                <button aria-label="Dismiss error" onClick={() => setError('')}>
-                                    <X size={14} />
-                                </button>
-                            </div>
-                        )}
-                        <form
-                            className="composer"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                void send();
-                            }}
-                        >
-                            <label className="sr-only" htmlFor="message">
-                                Message the assistant
-                            </label>
-                            <textarea
-                                id="message"
-                                rows={1}
-                                placeholder={
-                                    mode === 'live'
-                                        ? 'Message the assistant…'
-                                        : 'Try a sample prompt · Switch to Live AI for conversation'
-                                }
-                                value={input}
-                                onChange={(e) => setInput(e.target.value)}
-                                maxLength={4000}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !e.shiftKey) {
-                                        e.preventDefault();
-                                        void send();
-                                    }
-                                }}
-                            />
-                            <button
-                                aria-label="Send message"
-                                disabled={!input.trim() || busy || active || !conv}
-                            >
-                                <ArrowUp size={19} />
-                            </button>
-                        </form>
-                        <div className="chat-footer">
-                            <span>
-                                {mode === 'scripted' ? (
-                                    <>
-                                        <Play size={10} /> Scripted rehearsal · Sample prompts only
-                                    </>
-                                ) : (
-                                    <>
-                                        <MessageCircle size={11} /> Live AI
-                                    </>
-                                )}
-                            </span>
-                            <span>Changes require confirmation</span>
-                        </div>
-                    </section>
-                    <aside className="customer-panel" aria-label="Demo customer details">
-                        <div className="context-heading">
-                            <h2>Demo customers</h2>
-                            <span>{customers.length}</span>
-                        </div>
-                        <div className="customer-list">
-                            {customers.map((p: J) => (
-                                <button
-                                    key={p.id}
-                                    className={`customer-option ${principal === p.id ? 'selected' : ''}`}
-                                    aria-pressed={principal === p.id}
-                                    disabled={busy || active || !conv}
-                                    onClick={() => void begin(pack, p.id, mode)}
-                                >
-                                    <span className="customer-initial">
-                                        {p.displayName.charAt(0)}
-                                    </span>
-                                    <span>
-                                        <strong>{p.displayName.replace(' Demo', '')}</strong>
-                                        <small>{p.demoLabel}</small>
-                                    </span>
-                                    {principal === p.id && <Check size={14} />}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="customer-summary">
-                            <h3>
-                                {customer?.displayName?.replace(' Demo', '') || 'Loading customer…'}
-                            </h3>
-                            <p>{customer?.email}</p>
-                            <p className="customer-note">{customer?.demoSummary}</p>
-                            <div className="section-label">
-                                Orders <span>{orders.length}</span>
-                            </div>
-                            <CustomerOrders
-                                orders={orders.slice(0, 3)}
-                                shipments={state?.shipments || []}
-                            />
-                            {orders.length > 3 && (
-                                <details className="more-orders">
-                                    <summary>{orders.length - 3} more orders</summary>
-                                    <CustomerOrders
-                                        orders={orders.slice(3)}
-                                        shipments={state?.shipments || []}
-                                    />
-                                </details>
-                            )}
-                        </div>
-                        <div className="context-footer">
-                            {config && !config.liveOnly && (
-                                <label className="mode-control">
-                                    Mode
-                                    <select
-                                        value={mode}
-                                        disabled={busy || active}
-                                        onChange={(e) =>
-                                            void begin(pack, principal, e.target.value)
-                                        }
+                    </div>
+                    <div className="composer-wrap">
+                        <div className="column">
+                            {error && (
+                                <div className="error" role="alert">
+                                    <TriangleAlert size={15} />
+                                    <span>{error}</span>
+                                    <button
+                                        className="icon"
+                                        aria-label="Dismiss error"
+                                        onClick={() => setError('')}
                                     >
-                                        <option value="live">Live AI</option>
-                                        <option value="scripted">Scripted rehearsal</option>
-                                    </select>
-                                </label>
+                                        <X size={14} />
+                                    </button>
+                                </div>
                             )}
-                            <span>Switching customers starts a new chat.</span>
-                        </div>
-                    </aside>
-                </div>
-                {panel && (
-                    <aside className="presenter-panel" id="demo-inspector" ref={inspector}>
-                        <div className="panel-heading">
-                            <span className="panel-icon">
-                                <Terminal size={16} />
-                            </span>
-                            <div>
-                                <h2>Inspector</h2>
-                            </div>
-                            <button
-                                className="icon-button"
-                                aria-label="Close inspector"
-                                onClick={() => setPanel(false)}
+                            <form
+                                className="composer"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void send();
+                                }}
                             >
-                                <X size={16} />
-                            </button>
-                        </div>
-                        <div className="panel-tabs">
-                            {[
-                                ['flow', 'Execution'],
-                                ['state', 'Business state'],
-                                ['demo', 'Journeys'],
-                                ['history', 'History'],
-                            ].map(([id, label]) => (
+                                <label className="sr-only" htmlFor="message">
+                                    Message the assistant
+                                </label>
+                                <textarea
+                                    id="message"
+                                    rows={1}
+                                    placeholder={
+                                        mode === 'live'
+                                            ? `Message ${brand}…`
+                                            : 'Pick a suggestion · switch to Live AI to type freely'
+                                    }
+                                    value={input}
+                                    onChange={(e) => setInput(e.target.value)}
+                                    maxLength={4000}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            void send();
+                                        }
+                                    }}
+                                />
                                 <button
-                                    key={id}
-                                    className={tab === id ? 'active' : ''}
-                                    onClick={() => setTab(id)}
+                                    className="send"
+                                    aria-label="Send message"
+                                    disabled={!input.trim() || locked || !conv}
                                 >
-                                    {label}
+                                    <ArrowUp size={16} />
                                 </button>
-                            ))}
+                            </form>
+                            <p className="composer-note">
+                                Changes to an order only happen after you confirm them. Synthetic
+                                data, no real orders or payments.
+                            </p>
                         </div>
-                        <div className="panel-body">
-                            {tab === 'flow' ? (
-                                <>
-                                    <div className="flow-info">
-                                        <span>
-                                            <span className="tiny-dot" />
-                                            {run
-                                                ? run.status.replaceAll('_', ' ')
-                                                : 'Ready for a conversation'}
-                                        </span>
-                                        <small>
-                                            {run
-                                                ? `${run.toolCalls} tools · ${run.activeMs || 0} ms`
-                                                : 'Waiting for your first message'}
-                                        </small>
-                                    </div>
-                                    <div className="timeline">
-                                        {!run ? (
-                                            <p className="empty-hint">
-                                                Send a message to see tool calls and results.
-                                            </p>
-                                        ) : (
-                                            run.events?.map((e: J, i: number) => (
-                                                <div
-                                                    className={`timeline-item ${e.type === 'error' ? 'failed' : ''}`}
-                                                    key={e.id}
-                                                >
-                                                    <span className="timeline-node">
-                                                        {e.type === 'error' ? (
-                                                            <TriangleAlert size={13} />
-                                                        ) : e.type === 'confirmation' ? (
-                                                            <ShieldCheck size={13} />
-                                                        ) : (
-                                                            <Check size={13} />
-                                                        )}
-                                                    </span>
-                                                    <div>
-                                                        <button
-                                                            className="event-toggle"
-                                                            onClick={() =>
-                                                                setExpanded(
-                                                                    expanded === i ? null : i,
-                                                                )
-                                                            }
-                                                        >
-                                                            <h4>{e.title}</h4>
-                                                            <ChevronDown size={13} />
-                                                        </button>
-                                                        <p>
-                                                            {new Date(e.at).toLocaleTimeString(
-                                                                'en-GB',
-                                                            )}{' '}
-                                                            · {e.type}
-                                                        </p>
-                                                        {expanded === i && (
-                                                            <pre>
-                                                                {JSON.stringify(e.detail, null, 2)}
-                                                            </pre>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
-                                    <div className="run-meta">
-                                        <div>
-                                            <span>Scenario pack</span>
-                                            <strong>
-                                                {pack} <small>v1.0.0</small>
-                                            </strong>
-                                        </div>
-                                        <div>
-                                            <span>Model mode</span>
-                                            <strong>
-                                                {mode === 'scripted'
-                                                    ? 'Scripted rehearsal'
-                                                    : 'Live Gemini'}
-                                            </strong>
-                                        </div>
-                                        <div>
-                                            <span>Policy & tool schema</span>
-                                            <strong>v1.0.0</strong>
-                                        </div>
-                                        <div>
-                                            <span>Provider usage</span>
-                                            <strong>
-                                                {run?.usage?.totalTokenCount
-                                                    ? `${run.usage.totalTokenCount} tokens`
-                                                    : 'Not reported'}
-                                            </strong>
-                                        </div>
-                                        {run && (
-                                            <div>
-                                                <span>Run reference</span>
-                                                <code>{run.id.slice(0, 19)}</code>
-                                            </div>
-                                        )}
-                                    </div>
-                                </>
-                            ) : tab === 'state' ? (
-                                <>
-                                    <div className="section-label">
-                                        PERSISTENT SIMULATOR RECORDS{' '}
-                                        <button
-                                            className="icon-button"
-                                            title="Refresh business state"
-                                            onClick={() => void refreshState()}
-                                        >
-                                            <RotateCcw size={13} />
-                                        </button>
-                                    </div>
-                                    {state?.orders?.map((o: J) => (
-                                        <details className="record" key={o.id}>
-                                            <summary>
-                                                <Package size={15} />
-                                                <strong>{o.id}</strong>
-                                                <span
-                                                    className={`status ${o.status === 'CANCELLED' ? 'muted' : ''}`}
-                                                >
-                                                    {o.status}
-                                                </span>
-                                                <small>v{o.version}</small>
-                                            </summary>
-                                            <p>{o.items.map((i: J) => i.name).join(', ')}</p>
-                                            <Address value={o.deliveryAddress} />
-                                            <div className="record-footer">
-                                                <span>{o.refundStatus}</span>
-                                                <button
-                                                    onClick={() =>
-                                                        void control(`orders/${o.id}/advance`)
-                                                    }
-                                                >
-                                                    Advance to shipped
-                                                </button>
-                                            </div>
-                                        </details>
-                                    ))}
-                                    {['supportTickets', 'actions'].map((k) => (
-                                        <div key={k}>
-                                            <h4 className="record-group">
-                                                {k.replace(/([A-Z])/g, ' $1')}{' '}
-                                                <span>{state?.[k]?.length || 0}</span>
-                                            </h4>
-                                            {state?.[k]?.map((r: J) => (
-                                                <details className="record" key={r.id}>
-                                                    <summary>
-                                                        <FileText size={14} />
-                                                        <strong>{r.id.slice(0, 14)}</strong>
-                                                        <span className="status">{r.status}</span>
-                                                    </summary>
-                                                    <pre>{JSON.stringify(r, null, 2)}</pre>
-                                                    {r.status === 'UNKNOWN' && (
-                                                        <button
-                                                            className="primary"
-                                                            onClick={() =>
-                                                                void control(
-                                                                    `operations/${r.operationId}/reconcile?pack=${pack}`,
-                                                                )
-                                                            }
-                                                        >
-                                                            Reconcile authoritative outcome
-                                                        </button>
-                                                    )}
-                                                </details>
-                                            ))}
-                                        </div>
-                                    ))}
-                                </>
-                            ) : tab === 'history' ? (
-                                <>
-                                    <div className="section-label">
-                                        SAVED RUNS · {state?.runs?.length || 0}
-                                    </div>
-                                    {state?.runs
-                                        ?.slice()
-                                        .reverse()
-                                        .map((r: J) => (
-                                            <button
-                                                className="history-row"
-                                                key={r.id}
-                                                onClick={() => {
-                                                    setHistoryRun(r);
-                                                    setTab('flow');
-                                                }}
+                    </div>
+                </main>
+            </div>
+            {panel && (
+                <aside className="sheet" id="demo-inspector" aria-label="Inspector">
+                    <div className="sheet-header">
+                        <h2>Inspector</h2>
+                        <button
+                            ref={closeInspector}
+                            className="icon"
+                            aria-label="Close inspector"
+                            onClick={() => setPanel(false)}
+                        >
+                            <X size={16} />
+                        </button>
+                    </div>
+                    <div className="tabs" role="tablist">
+                        {[
+                            ['flow', 'Execution'],
+                            ['state', 'Records'],
+                            ['demo', 'Journeys'],
+                            ['history', 'History'],
+                        ].map(([id, label]) => (
+                            <button
+                                key={id}
+                                role="tab"
+                                aria-selected={tab === id}
+                                onClick={() => setTab(id)}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="sheet-body">
+                        {tab === 'flow' ? (
+                            <>
+                                <div className="flow-info">
+                                    <strong>
+                                        {run ? sentence(run.status.replaceAll('_', ' ')) : 'Ready'}
+                                    </strong>
+                                    <span className="muted">
+                                        {run
+                                            ? `${run.toolCalls} tool call${run.toolCalls === 1 ? '' : 's'} · ${run.activeMs || 0} ms`
+                                            : 'Waiting for the first message'}
+                                    </span>
+                                </div>
+                                {!run ? (
+                                    <p className="empty">
+                                        Send a message to see tool calls and their results here.
+                                    </p>
+                                ) : (
+                                    <ol className="timeline">
+                                        {run.events?.map((e: J, i: number) => (
+                                            <li
+                                                className={e.type === 'error' ? 'failed' : ''}
+                                                key={e.id}
                                             >
-                                                <Clock3 size={16} />
+                                                <span className="node" aria-hidden="true">
+                                                    {e.type === 'error' ? (
+                                                        <TriangleAlert size={12} />
+                                                    ) : e.type === 'confirmation' ? (
+                                                        <ShieldCheck size={12} />
+                                                    ) : (
+                                                        <Check size={12} />
+                                                    )}
+                                                </span>
                                                 <div>
-                                                    <strong>{r.status}</strong>
-                                                    <small>
-                                                        {new Date(r.createdAt).toLocaleString(
-                                                            'en-GB',
-                                                        )}{' '}
-                                                        · {r.mode}
-                                                    </small>
-                                                    <code>{r.id.slice(0, 20)}</code>
+                                                    <button
+                                                        className="event-toggle"
+                                                        aria-expanded={expanded === i}
+                                                        onClick={() =>
+                                                            setExpanded(expanded === i ? null : i)
+                                                        }
+                                                    >
+                                                        <span>{e.title}</span>
+                                                        <ChevronDown size={13} />
+                                                    </button>
+                                                    <p>
+                                                        {new Date(e.at).toLocaleTimeString('en-GB')}{' '}
+                                                        · {e.type}
+                                                    </p>
+                                                    {expanded === i && (
+                                                        <pre>
+                                                            {JSON.stringify(e.detail, null, 2)}
+                                                        </pre>
+                                                    )}
                                                 </div>
-                                                <ChevronRight size={14} />
-                                            </button>
+                                            </li>
                                         ))}
-                                    {!state?.runs?.length && (
-                                        <p className="empty-hint">No saved runs yet.</p>
-                                    )}
-                                </>
-                            ) : (
-                                <>
-                                    <div className="section-label">
-                                        {scenarios.length} DEMO JOURNEYS
+                                    </ol>
+                                )}
+                                <dl className="meta">
+                                    <div>
+                                        <dt>Scenario pack</dt>
+                                        <dd>{pack} v1.0.0</dd>
                                     </div>
-                                    <label className="journey-selector">
-                                        <span>Choose a journey</span>
-                                        <select
-                                            value={selected}
-                                            onChange={(e) => {
-                                                setSelected(e.target.value);
-                                                setJourneyStep(0);
+                                    <div>
+                                        <dt>Model</dt>
+                                        <dd>
+                                            {mode === 'scripted'
+                                                ? 'Scripted rehearsal'
+                                                : 'Live Gemini'}
+                                        </dd>
+                                    </div>
+                                    <div>
+                                        <dt>Policy & tool schema</dt>
+                                        <dd>v1.0.0</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Provider usage</dt>
+                                        <dd>
+                                            {run?.usage?.totalTokenCount
+                                                ? `${run.usage.totalTokenCount} tokens`
+                                                : 'Not reported'}
+                                        </dd>
+                                    </div>
+                                    {run && (
+                                        <div>
+                                            <dt>Run</dt>
+                                            <dd>
+                                                <code>{run.id.slice(0, 19)}</code>
+                                            </dd>
+                                        </div>
+                                    )}
+                                </dl>
+                            </>
+                        ) : tab === 'state' ? (
+                            <>
+                                <div className="group-heading">
+                                    <h3>Orders</h3>
+                                    <button
+                                        className="icon"
+                                        title="Refresh records"
+                                        aria-label="Refresh records"
+                                        onClick={() => void refreshState()}
+                                    >
+                                        <RotateCcw size={13} />
+                                    </button>
+                                </div>
+                                {state?.orders?.map((o: J) => (
+                                    <details className="record" key={o.id}>
+                                        <summary>
+                                            <code>{o.id}</code>
+                                            <StatusLabel status={o.status} />
+                                            <span className="muted push">v{o.version}</span>
+                                        </summary>
+                                        <p>{o.items.map((i: J) => i.name).join(', ')}</p>
+                                        <Address value={o.deliveryAddress} />
+                                        <div className="record-footer">
+                                            <span className="muted">{o.refundStatus}</span>
+                                            <button
+                                                className="link"
+                                                onClick={() =>
+                                                    void control(`orders/${o.id}/advance`)
+                                                }
+                                            >
+                                                Advance to shipped
+                                            </button>
+                                        </div>
+                                    </details>
+                                ))}
+                                {['supportTickets', 'actions'].map((k) => (
+                                    <div key={k}>
+                                        <div className="group-heading">
+                                            <h3>{sentence(k.replace(/([A-Z])/g, ' $1'))}</h3>
+                                            <span className="count">{state?.[k]?.length || 0}</span>
+                                        </div>
+                                        {state?.[k]?.map((r: J) => (
+                                            <details className="record" key={r.id}>
+                                                <summary>
+                                                    <code>{r.id.slice(0, 14)}</code>
+                                                    <StatusLabel status={r.status} />
+                                                </summary>
+                                                <pre>{JSON.stringify(r, null, 2)}</pre>
+                                                {r.status === 'UNKNOWN' && (
+                                                    <button
+                                                        className="primary"
+                                                        onClick={() =>
+                                                            void control(
+                                                                `operations/${r.operationId}/reconcile?pack=${pack}`,
+                                                            )
+                                                        }
+                                                    >
+                                                        Reconcile authoritative outcome
+                                                    </button>
+                                                )}
+                                            </details>
+                                        ))}
+                                    </div>
+                                ))}
+                            </>
+                        ) : tab === 'history' ? (
+                            <>
+                                <div className="group-heading">
+                                    <h3>Saved runs</h3>
+                                    <span className="count">{state?.runs?.length || 0}</span>
+                                </div>
+                                {state?.runs
+                                    ?.slice()
+                                    .reverse()
+                                    .map((r: J) => (
+                                        <button
+                                            className="row"
+                                            key={r.id}
+                                            onClick={() => {
+                                                setHistoryRun(r);
+                                                setTab('flow');
                                             }}
                                         >
-                                            <option value="">Select a sample journey</option>
-                                            {scenarios.map((s) => (
-                                                <option key={s.id} value={s.id}>
-                                                    {s.id.replaceAll('-', ' ')}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </label>
-                                    {journey && (
-                                        <div className="journey">
-                                            <p>
-                                                Start with fresh fixtures, then walk through each
-                                                step. Every confirmation is explicit.
-                                            </p>
-                                            <button
-                                                className="primary"
-                                                disabled={active || busy}
-                                                onClick={() => {
-                                                    setJourneyStep(0);
-                                                    void begin(
-                                                        pack,
-                                                        journey.principalId,
-                                                        mode,
-                                                        true,
-                                                    );
-                                                }}
-                                            >
-                                                <RotateCcw size={14} /> Prepare this journey
-                                            </button>
+                                            <span>
+                                                <strong>
+                                                    {sentence(r.status.replaceAll('_', ' '))}
+                                                </strong>
+                                                <small>
+                                                    {new Date(r.createdAt).toLocaleString('en-GB')}{' '}
+                                                    · {r.mode}
+                                                </small>
+                                            </span>
+                                            <ChevronRight size={14} className="muted" />
+                                        </button>
+                                    ))}
+                                {!state?.runs?.length && (
+                                    <p className="empty">No saved runs yet.</p>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <label className="field">
+                                    <span>Journey</span>
+                                    <select
+                                        value={selected}
+                                        onChange={(e) => {
+                                            setSelected(e.target.value);
+                                            setJourneyStep(0);
+                                        }}
+                                    >
+                                        <option value="">Choose one of {scenarios.length}…</option>
+                                        {scenarios.map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                                {sentence(s.id.replaceAll('-', ' '))}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                {journey && (
+                                    <div className="journey">
+                                        <p className="muted">
+                                            Start from fresh fixtures, then run each step. Every
+                                            confirmation is explicit.
+                                        </p>
+                                        <button
+                                            className="ghost bordered"
+                                            disabled={locked}
+                                            onClick={() => {
+                                                setJourneyStep(0);
+                                                void begin(pack, journey.principalId, mode, true);
+                                            }}
+                                        >
+                                            <RotateCcw size={13} /> Prepare journey
+                                        </button>
+                                        <ol className="steps">
                                             {journey.steps.map((s: J, i: number) => (
-                                                <div
-                                                    className={`journey-step ${i < journeyStep ? 'done' : ''}`}
+                                                <li
+                                                    className={i < journeyStep ? 'done' : ''}
                                                     key={i}
                                                 >
-                                                    <span>
+                                                    <span className="step-no">
                                                         {i < journeyStep ? (
-                                                            <Check size={12} />
+                                                            <Check size={11} />
                                                         ) : (
                                                             i + 1
                                                         )}
                                                     </span>
-                                                    {s.message ||
-                                                        s.uiAction
-                                                            ?.replaceAll('_', ' ')
-                                                            .toLowerCase() ||
-                                                        s.presenterAction
-                                                            ?.replaceAll('_', ' ')
-                                                            .toLowerCase()}
-                                                </div>
+                                                    <span>
+                                                        {s.message ||
+                                                            sentence(
+                                                                (
+                                                                    s.uiAction ||
+                                                                    s.presenterAction ||
+                                                                    ''
+                                                                )
+                                                                    .replaceAll('_', ' ')
+                                                                    .toLowerCase(),
+                                                            )}
+                                                    </span>
+                                                </li>
                                             ))}
-                                            <button
-                                                className="primary"
-                                                disabled={
-                                                    busy ||
-                                                    active ||
-                                                    journeyStep >= journey.steps.length ||
-                                                    principal !== journey.principalId
-                                                }
-                                                onClick={() => void nextStep()}
-                                            >
-                                                <Play size={13} />
-                                                {journeyStep >= journey.steps.length
-                                                    ? 'Journey complete'
-                                                    : 'Run next step'}
-                                            </button>
-                                            <details>
-                                                <summary>Expected outcome</summary>
-                                                <pre>
-                                                    {JSON.stringify(journey.expected, null, 2)}
-                                                </pre>
-                                            </details>
-                                        </div>
-                                    )}
-                                    <h4 className="record-group">Failure controls</h4>
-                                    <p className="empty-hint">
-                                        Apply to the next call for NS-1001 (writes) or NS-1002
-                                        (reads).
-                                    </p>
-                                    {[
-                                        [
-                                            'READ_TIMEOUT',
-                                            'Read unavailable (with retry)',
-                                            'NS-1002',
-                                            2,
-                                        ],
-                                        [
-                                            'WRITE_FAILURE_BEFORE_COMMIT',
-                                            'Write fails before commit',
-                                            'NS-1001',
-                                            1,
-                                        ],
-                                        [
-                                            'WRITE_TIMEOUT_AFTER_COMMIT',
-                                            'Response lost after commit',
-                                            'NS-1001',
-                                            1,
-                                        ],
-                                    ].map(([fault, label, orderId, occurrences]) => (
+                                        </ol>
                                         <button
-                                            className="fault-button"
-                                            key={String(fault)}
-                                            disabled={pack !== 'commerce'}
-                                            onClick={() =>
-                                                void control('faults', {
-                                                    fault,
-                                                    orderId,
-                                                    occurrences,
-                                                    pack,
-                                                })
+                                            className="primary"
+                                            disabled={
+                                                locked ||
+                                                journeyStep >= journey.steps.length ||
+                                                principal !== journey.principalId
                                             }
+                                            onClick={() => void nextStep()}
                                         >
-                                            <TriangleAlert size={14} />
-                                            {label}
-                                            <Plus size={13} />
+                                            <Play size={13} />
+                                            {journeyStep >= journey.steps.length
+                                                ? 'Journey complete'
+                                                : 'Run next step'}
                                         </button>
-                                    ))}
-                                </>
-                            )}
-                        </div>
-                        <div className="panel-footer">
-                            <CircleCheck size={13} /> Application events. No hidden model reasoning.
-                        </div>
-                    </aside>
-                )}
-                <footer className="page-footer">
-                    Synthetic customer data · No real orders or payments
-                </footer>
-            </main>
+                                        <details className="expected">
+                                            <summary>Expected outcome</summary>
+                                            <pre>{JSON.stringify(journey.expected, null, 2)}</pre>
+                                        </details>
+                                    </div>
+                                )}
+                                <div className="group-heading">
+                                    <h3>Failure controls</h3>
+                                </div>
+                                <p className="muted small">
+                                    Applies to the next call for NS-1001 (writes) or NS-1002
+                                    (reads).
+                                </p>
+                                {[
+                                    ['READ_TIMEOUT', 'Read unavailable, then retry', 'NS-1002', 2],
+                                    [
+                                        'WRITE_FAILURE_BEFORE_COMMIT',
+                                        'Write fails before commit',
+                                        'NS-1001',
+                                        1,
+                                    ],
+                                    [
+                                        'WRITE_TIMEOUT_AFTER_COMMIT',
+                                        'Response lost after commit',
+                                        'NS-1001',
+                                        1,
+                                    ],
+                                ].map(([fault, label, orderId, occurrences]) => (
+                                    <button
+                                        className="row"
+                                        key={String(fault)}
+                                        disabled={pack !== 'commerce'}
+                                        onClick={() =>
+                                            void control('faults', {
+                                                fault,
+                                                orderId,
+                                                occurrences,
+                                                pack,
+                                            })
+                                        }
+                                    >
+                                        <span>
+                                            <strong>{label}</strong>
+                                            <small>{orderId}</small>
+                                        </span>
+                                        <span className="muted">Arm</span>
+                                    </button>
+                                ))}
+                            </>
+                        )}
+                    </div>
+                    <p className="sheet-footer">
+                        <CircleCheck size={12} /> Application events only. No hidden model
+                        reasoning.
+                    </p>
+                </aside>
+            )}
         </div>
     );
 }
-function CustomerOrders({ orders, shipments }: { orders: J[]; shipments: J[] }) {
+function sentence(text: string) {
+    const lower = text.toLowerCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+const tones: Record<string, string> = {
+    PROCESSING: 'progress',
+    QUEUED: 'progress',
+    RUNNING: 'progress',
+    PROPOSED: 'attention',
+    REQUESTED: 'progress',
+    SHIPPED: 'info',
+    PARTIALLY_SHIPPED: 'info',
+    IN_TRANSIT: 'info',
+    DELIVERED: 'ok',
+    SUCCEEDED: 'ok',
+    COMPLETED: 'ok',
+    CONFIRMED: 'ok',
+    DELAYED: 'danger',
+    FAILED: 'danger',
+    UNKNOWN: 'attention',
+};
+function StatusLabel({ status, label }: { status: string; label?: string }) {
     return (
-        <div className="customer-orders">
+        <span className={`status tone-${tones[status] || 'neutral'}`}>
+            <span className="dot" aria-hidden="true" />
+            {label || sentence(status.replaceAll('_', ' '))}
+        </span>
+    );
+}
+function ActionCard({
+    action,
+    proposal,
+    busy,
+    decide,
+}: {
+    action: J;
+    proposal: boolean;
+    busy: boolean;
+    decide: (confirm: boolean) => Promise<void>;
+}) {
+    return (
+        <section
+            className={`card action ${proposal ? 'pending' : ''}`}
+            aria-label="Requested change"
+        >
+            <header>
+                <ShieldCheck size={15} />
+                <strong>
+                    {proposal
+                        ? 'Review before we change anything'
+                        : sentence(action.status.replaceAll('_', ' '))}
+                </strong>
+                <code className="muted">{action.operationId.slice(0, 11)}</code>
+            </header>
+            <p className="action-title">{action.title}</p>
+            {action.before?.deliveryAddress && action.type === 'prepare_address_change' ? (
+                <div className="diff">
+                    <div>
+                        <small>Current</small>
+                        <Address value={action.before.deliveryAddress} />
+                    </div>
+                    <ArrowRight size={14} className="muted diff-arrow" aria-hidden="true" />
+                    <div className="after">
+                        <small>New</small>
+                        <Address value={action.args.address} />
+                    </div>
+                </div>
+            ) : action.type === 'prepare_cancellation' ? (
+                <div className="kv">
+                    <small>Order</small>
+                    <span>
+                        <code>{action.args.orderId}</code>
+                    </span>
+                    <small>Items</small>
+                    <span>
+                        {action.before?.items?.map((i: J) => (
+                            <span className="line" key={i.sku}>
+                                {i.quantity} × {i.name}
+                            </span>
+                        ))}
+                    </span>
+                </div>
+            ) : (
+                <div className="kv">
+                    {Object.entries(action.args)
+                        .filter(([k]) => k !== 'conversationSummary')
+                        .map(([k, v]) => (
+                            <React.Fragment key={k}>
+                                <small>{sentence(k.replace(/([A-Z])/g, ' $1'))}</small>
+                                <span>{String(v)}</span>
+                            </React.Fragment>
+                        ))}
+                    {action.args.conversationSummary && (
+                        <details className="summary-details">
+                            <summary>Conversation summary to submit</summary>
+                            {action.args.conversationSummary.map((m: J, i: number) => (
+                                <p key={i}>
+                                    <span className="muted">{m.role}:</span> {m.text}
+                                </p>
+                            ))}
+                        </details>
+                    )}
+                </div>
+            )}
+            {proposal ? (
+                <footer>
+                    <div className="buttons">
+                        <button
+                            className="primary"
+                            onClick={() => void decide(true)}
+                            disabled={busy}
+                        >
+                            <Check size={14} /> Confirm
+                        </button>
+                        <button
+                            className="ghost bordered"
+                            onClick={() => void decide(false)}
+                            disabled={busy}
+                        >
+                            Keep unchanged
+                        </button>
+                    </div>
+                    <small>
+                        Only these exact details are submitted. Expires at{' '}
+                        {new Date(action.expiresAt).toLocaleTimeString('en-GB', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                        })}
+                        .
+                    </small>
+                </footer>
+            ) : (
+                <footer>
+                    <small>
+                        {action.status === 'UNKNOWN'
+                            ? 'Outcome pending verification. Ask for support or reconcile it in the Inspector.'
+                            : action.code || `Operation ${action.operationId}`}
+                    </small>
+                </footer>
+            )}
+        </section>
+    );
+}
+function CustomerOrders({ orders, shipments }: { orders: J[]; shipments: J[] }) {
+    if (!orders.length) {
+        return <p className="empty">No orders for this customer.</p>;
+    }
+    return (
+        <ul className="order-list">
             {orders.map((o: J) => {
                 const shipment =
                     shipments.find((s: J) => s.orderId === o.id && s.status === 'DELAYED') ||
                     shipments.find((s: J) => s.orderId === o.id);
-                const status =
-                    shipment?.status === 'DELAYED'
-                        ? 'Delayed'
-                        : o.status.toLowerCase().replaceAll('_', ' ');
+                const delayed = shipment?.status === 'DELAYED';
+                const note =
+                    o.status === 'PROCESSING'
+                        ? o.fulfillmentLocked
+                            ? 'Preparing for dispatch, changes locked'
+                            : 'Address change or cancellation possible'
+                        : delayed
+                          ? 'Carrier delay, no revised date'
+                          : o.status === 'PARTIALLY_SHIPPED'
+                            ? 'One package in transit, one awaiting dispatch'
+                            : o.status === 'CANCELLED'
+                              ? 'Refund follow-up pending'
+                              : '';
                 return (
-                    <div className="order-summary" key={o.id}>
-                        <div>
-                            <strong>{o.id}</strong>
-                            <span
-                                className={`order-status ${o.status === 'CANCELLED' ? 'muted' : ''}`}
-                            >
-                                {status}
-                            </span>
+                    <li className="order" key={o.id}>
+                        <div className="order-top">
+                            <code>{o.id}</code>
+                            <StatusLabel
+                                status={delayed ? 'DELAYED' : o.status}
+                                label={delayed ? 'Delayed' : undefined}
+                            />
                         </div>
                         <p>{o.items.map((i: J) => i.name.replace('Demo ', '')).join(', ')}</p>
                         <small>
                             {o.deliveryAddress.district}, {o.deliveryAddress.city}
+                            {note && <> · {note}</>}
                         </small>
-                        {o.status === 'PROCESSING' && (
-                            <small>
-                                {o.fulfillmentLocked
-                                    ? 'Preparing for dispatch; changes locked.'
-                                    : 'Address changes and cancellation available.'}
-                            </small>
-                        )}
-                        {shipment?.status === 'DELAYED' && (
-                            <small>Carrier delay; no revised delivery date.</small>
-                        )}
-                        {o.status === 'PARTIALLY_SHIPPED' && (
-                            <small>One package in transit; one awaiting dispatch.</small>
-                        )}
-                        {o.status === 'CANCELLED' && <small>Refund follow-up pending.</small>}
-                    </div>
+                    </li>
                 );
             })}
-        </div>
+        </ul>
     );
 }
 function Address({ value }: { value: J }) {
